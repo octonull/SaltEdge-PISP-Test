@@ -42,12 +42,12 @@ class CustomerController extends Controller
             \Log::info('Salt Edge Create Customer Response', ['response' => $response]);
 
             // Check if response has the expected structure
-            if (! isset($response['data']['id'])) {
+            if (! isset($response['data']['customer_id'])) {
                 throw new \Exception('Invalid response structure from Salt Edge API. Response: '.json_encode($response));
             }
 
             $customer = Customer::create([
-                'saltedge_customer_id' => $response['data']['id'],
+                'saltedge_customer_id' => $response['data']['customer_id'],
                 'identifier' => $validated['identifier'],
             ]);
 

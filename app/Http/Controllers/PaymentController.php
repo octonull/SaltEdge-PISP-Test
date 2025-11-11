@@ -28,7 +28,7 @@ class PaymentController extends Controller
     public function create(): View
     {
         $customers = Customer::all();
-        $providers = $this->saltEdge->listProviders(['payment_initiation' => true]);
+        $providers = $this->saltEdge->listProviders(['payment_initiation' => true, 'country_code' => 'HU']);
         $templates = $this->saltEdge->listPaymentTemplates();
 
         return view('payments.create', compact('customers', 'providers', 'templates'));

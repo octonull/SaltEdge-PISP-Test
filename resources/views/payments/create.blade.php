@@ -60,7 +60,7 @@
                                 <option value="">Select a template</option>
                                 @foreach($templates['data'] as $template)
                                     <option value="{{ $template['identifier'] }}" {{ old('template_identifier') == $template['identifier'] ? 'selected' : '' }}>
-                                        {{ $template['name'] }} ({{ $template['identifier'] }})
+                                        {{ $template['description'] }} ({{ $template['identifier'] }})
                                     </option>
                                 @endforeach
                             </select>
