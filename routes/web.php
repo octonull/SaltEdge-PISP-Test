@@ -28,6 +28,7 @@ Route::get('/providers', [ProviderController::class, 'index'])->name('providers.
 
 // Payment template routes
 Route::get('/payment-templates', [PaymentTemplateController::class, 'index'])->name('payment-templates.index');
+Route::get('/payment-templates/{identifier}', [PaymentTemplateController::class, 'show'])->name('payment-templates.show');
 
 // Salt Edge callback routes (protected by signature verification middleware)
 Route::middleware(['web', VerifySaltEdgeCallback::class])->prefix('callbacks')->group(function () {

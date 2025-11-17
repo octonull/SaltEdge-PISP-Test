@@ -25,13 +25,20 @@ class PaymentController extends Controller
         return view('payments.index', compact('payments'));
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
         $customers = Customer::all();
         $providers = $this->saltEdge->listProviders(['payment_initiation' => true, 'country_code' => 'HU']);
         $templates = $this->saltEdge->listPaymentTemplates();
 
-        return view('payments.create', compact('customers', 'providers', 'templates'));
+        // Auto-fill data for payment forms
+        $autoFillData = [
+            'customer_ip_address' => $request->ip(),
+            'end_to_end_id' => 'TXN-'.uniqid().'-'.time(),
+            'currency_code' => 'EUR', // Default for SEPA templates
+        ];
+
+        return view('payments.create', compact('customers', 'providers', 'templates', 'autoFillData'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -49,12 +56,21 @@ class PaymentController extends Controller
         try {
             $customer = Customer::findOrFail($validated['customer_id']);
 
+            // Filter out null and empty values from payment_attributes
+            $paymentAttributes = array_filter($validated['payment_attributes'], function ($value) {
+                return $value !== null && $value !== '';
+            });
+
             $paymentData = [
                 'customer_id' => $customer->saltedge_customer_id,
-                'provider_code' => $validated['provider_code'],
-                'return_to' => config('saltedge.return_url'),
+                'provider' => [
+                    'code' => $validated['provider_code'],
+                ],
+                'attempt' => [
+                    'return_to' => config('saltedge.return_url'),
+                ],
                 'template_identifier' => $validated['template_identifier'],
-                'payment_attributes' => $validated['payment_attributes'],
+                'payment_attributes' => $paymentAttributes,
             ];
 
             $response = $this->saltEdge->createPayment(
@@ -64,16 +80,16 @@ class PaymentController extends Controller
 
             $payment = Payment::create([
                 'customer_id' => $customer->id,
-                'saltedge_payment_id' => $response['data']['id'],
+                'saltedge_payment_id' => $response['data']['payment_id'],
                 'provider_code' => $validated['provider_code'],
                 'provider_name' => $validated['provider_name'],
                 'payment_url' => $response['data']['payment_url'],
-                'status' => $response['data']['status'],
-                'end_to_end_id' => $response['data']['end_to_end_id'] ?? null,
+                'status' => 'initiated',
+                'end_to_end_id' => $paymentAttributes['end_to_end_id'] ?? null,
                 'template_identifier' => $validated['template_identifier'],
                 'amount' => $validated['amount'],
                 'currency' => $validated['currency'],
-                'payment_attributes' => $validated['payment_attributes'],
+                'payment_attributes' => $paymentAttributes,
             ]);
 
             return redirect($response['data']['payment_url']);

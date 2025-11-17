@@ -51,7 +51,7 @@ class SaltEdgeService
      */
     public function createPayment(string $customerId, array $paymentData): array
     {
-        return $this->request('POST', '/payments', [
+        return $this->request('POST', '/payments/create', [
             'data' => $paymentData,
         ]);
     }
@@ -97,20 +97,32 @@ class SaltEdgeService
     }
 
     /**
+     * Get a specific payment template with field definitions
+     */
+    public function getPaymentTemplate(string $identifier): array
+    {
+        return $this->request('GET', "/payment_templates/{$identifier}");
+    }
+
+    /**
      * Make an authenticated request to Salt Edge API
      */
     protected function request(string $method, string $endpoint, array $body = [], array $query = []): array
     {
         $url = $this->apiUrl.$endpoint;
-        $headers = $this->buildHeaders($method, $endpoint, $body, $query);
+
+        // Encode body once for both signature and request
+        $bodyString = empty($body) ? '' : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+        $headers = $this->buildHeaders($method, $endpoint, $bodyString, $query);
 
         $request = Http::withHeaders($headers);
 
         $response = match (strtoupper($method)) {
             'GET' => $request->get($url, $query),
-            'POST' => $request->post($url, $body),
-            'PUT' => $request->put($url, $body),
-            'DELETE' => $request->delete($url, $body),
+            'POST' => $request->withBody($bodyString, 'application/json')->post($url),
+            'PUT' => $request->withBody($bodyString, 'application/json')->put($url),
+            'DELETE' => $request->withBody($bodyString, 'application/json')->delete($url),
             default => throw new \InvalidArgumentException("Unsupported HTTP method: {$method}"),
         };
 
@@ -129,7 +141,7 @@ class SaltEdgeService
     /**
      * Build request headers with authentication and signature
      */
-    protected function buildHeaders(string $method, string $endpoint, array $body, array $query = []): array
+    protected function buildHeaders(string $method, string $endpoint, string $bodyString, array $query = []): array
     {
         $headers = [
             'Accept' => 'application/json',
@@ -147,8 +159,6 @@ class SaltEdgeService
             if (! empty($query)) {
                 $url .= '?'.http_build_query($query);
             }
-
-            $bodyString = empty($body) ? '' : json_encode($body, JSON_UNESCAPED_SLASHES);
 
             $signature = $this->generateSignature($expiresAt, $method, $url, $bodyString);
 
