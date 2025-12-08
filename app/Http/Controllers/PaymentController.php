@@ -38,7 +38,17 @@ class PaymentController extends Controller
             'currency_code' => 'EUR', // Default for SEPA templates
         ];
 
-        return view('payments.create', compact('customers', 'providers', 'templates', 'autoFillData'));
+        // Load duplicate payment data if requested
+        $duplicatePayment = null;
+        if ($request->has('duplicate')) {
+            $duplicatePayment = Payment::findOrFail($request->input('duplicate'));
+            // Override auto-fill data with payment attributes, but keep the new end_to_end_id
+            $autoFillData = array_merge($duplicatePayment->payment_attributes, [
+                'end_to_end_id' => 'TXN-'.uniqid().'-'.time(),
+            ]);
+        }
+
+        return view('payments.create', compact('customers', 'providers', 'templates', 'autoFillData', 'duplicatePayment'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -119,5 +129,10 @@ class PaymentController extends Controller
     public function return(): View
     {
         return view('payments.return');
+    }
+
+    public function duplicate(Payment $payment): RedirectResponse
+    {
+        return redirect()->route('payments.create', ['duplicate' => $payment->id]);
     }
 }

@@ -27,7 +27,7 @@
                                 class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md @error('customer_id') border-red-300 @enderror">
                                 <option value="">Select a customer</option>
                                 @foreach($customers as $customer)
-                                    <option value="{{ $customer->id }}" {{ old('customer_id', request('customer_id')) == $customer->id ? 'selected' : '' }}>
+                                    <option value="{{ $customer->id }}" {{ old('customer_id', $duplicatePayment->customer_id ?? request('customer_id')) == $customer->id ? 'selected' : '' }}>
                                         {{ $customer->identifier }}
                                     </option>
                                 @endforeach
@@ -44,12 +44,12 @@
                                 class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md @error('provider_code') border-red-300 @enderror">
                                 <option value="">Select a provider</option>
                                 @foreach($providers['data'] as $provider)
-                                    <option value="{{ $provider['code'] }}" data-name="{{ $provider['name'] }}" {{ old('provider_code') == $provider['code'] ? 'selected' : '' }}>
+                                    <option value="{{ $provider['code'] }}" data-name="{{ $provider['name'] }}" {{ old('provider_code', $duplicatePayment->provider_code ?? '') == $provider['code'] ? 'selected' : '' }}>
                                         {{ $provider['name'] }} ({{ $provider['code'] }})
                                     </option>
                                 @endforeach
                             </select>
-                            <input type="hidden" name="provider_name" id="provider_name" value="{{ old('provider_name') }}">
+                            <input type="hidden" name="provider_name" id="provider_name" value="{{ old('provider_name', $duplicatePayment->provider_name ?? '') }}">
                             @error('provider_code')
                                 <p class="mt-2 text-sm text-red-600">{{ $message }}</p>
                             @enderror
@@ -62,7 +62,7 @@
                                 class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md @error('template_identifier') border-red-300 @enderror">
                                 <option value="">Select a template</option>
                                 @foreach($templates['data'] as $template)
-                                    <option value="{{ $template['identifier'] }}" {{ old('template_identifier') == $template['identifier'] ? 'selected' : '' }}>
+                                    <option value="{{ $template['identifier'] }}" {{ old('template_identifier', $duplicatePayment->template_identifier ?? '') == $template['identifier'] ? 'selected' : '' }}>
                                         {{ $template['description'] }} ({{ $template['identifier'] }})
                                     </option>
                                 @endforeach
@@ -76,7 +76,7 @@
                         <div class="grid grid-cols-6 gap-6">
                             <div class="col-span-4">
                                 <label for="amount" class="block text-sm font-medium text-gray-700">Amount *</label>
-                                <input type="number" name="amount" id="amount" step="0.01" min="0.01" value="{{ old('amount') }}" required
+                                <input type="number" name="amount" id="amount" step="0.01" min="0.01" value="{{ old('amount', $duplicatePayment->amount ?? '') }}" required
                                     class="mt-2 px-3 py-3 focus:ring-blue-500 focus:border-blue-500 block w-full shadow-sm sm:text-sm border-gray-300 rounded-md @error('amount') border-red-300 @enderror">
                                 @error('amount')
                                     <p class="mt-2 text-sm text-red-600">{{ $message }}</p>
@@ -85,7 +85,7 @@
 
                             <div class="col-span-2">
                                 <label for="currency" class="block text-sm font-medium text-gray-700">Currency *</label>
-                                <input type="text" name="currency" id="currency" value="{{ old('currency', 'EUR') }}" maxlength="3" required
+                                <input type="text" name="currency" id="currency" value="{{ old('currency', $duplicatePayment->currency ?? 'EUR') }}" maxlength="3" required
                                     class="mt-2 px-3 py-3 focus:ring-blue-500 focus:border-blue-500 block w-full shadow-sm sm:text-sm border-gray-300 rounded-md @error('currency') border-red-300 @enderror">
                                 @error('currency')
                                     <p class="mt-2 text-sm text-red-600">{{ $message }}</p>
@@ -300,5 +300,21 @@ document.getElementById('paymentForm').addEventListener('submit', function(e) {
     submitButton.disabled = true;
     submitButton.textContent = 'Creating Payment...';
 });
+
+// Trigger template loading on page load if duplicating a payment
+@if($duplicatePayment)
+document.addEventListener('DOMContentLoaded', function() {
+    // Trigger provider name update
+    const providerSelect = document.getElementById('provider_code');
+    const selectedOption = providerSelect.options[providerSelect.selectedIndex];
+    document.getElementById('provider_name').value = selectedOption.getAttribute('data-name') || '';
+
+    // Trigger template loading
+    const templateSelect = document.getElementById('template_identifier');
+    if (templateSelect.value) {
+        templateSelect.dispatchEvent(new Event('change'));
+    }
+});
+@endif
 </script>
 @endsection

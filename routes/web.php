@@ -21,6 +21,7 @@ Route::resource('customers', CustomerController::class)->only([
 Route::resource('payments', PaymentController::class)->only([
     'index', 'create', 'store', 'show',
 ]);
+Route::get('/payments/{payment}/duplicate', [PaymentController::class, 'duplicate'])->name('payments.duplicate');
 Route::get('/payments/return', [PaymentController::class, 'return'])->name('payments.return');
 
 // Provider routes
