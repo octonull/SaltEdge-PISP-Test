@@ -1,59 +1,122 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Salt Edge PISP Test
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Laravel 12 alapú alkalmazás a [Salt Edge Payment Initiation Service (PISP)](https://www.saltedge.com/) API integráció teszteléséhez. A projekt lehetővé teszi ügyfelek létrehozását, fizetések indítását, szolgáltatók és sablonok böngészését, valamint a Salt Edge callback-ek kezelését.
 
-## About Laravel
+## Architektúra áttekintés
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+```
+app/
+├── Http/
+│   ├── Controllers/       # CRUD controllerek (Customer, Payment, Provider, stb.)
+│   └── Middleware/         # VerifySaltEdgeCallback - callback aláírás ellenőrzés
+├── Models/                # Eloquent modellek (Customer, Payment, PaymentCallback)
+└── Services/              # Üzleti logika (SaltEdgeService, CallbackVerifier)
+config/
+└── saltedge.php           # Salt Edge konfiguráció
+routes/
+└── web.php                # Összes route definíció
+```
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Modellek és kapcsolatok
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+| Modell | Leírás | Kapcsolatok |
+|--------|---------|-------------|
+| **Customer** | Helyi ügyfél rekord + Salt Edge `customer_id` | `hasMany(Payment)` |
+| **Payment** | Fizetés adatok (összeg, deviza, provider, sablon, státusz) | `belongsTo(Customer)`, `hasMany(PaymentCallback)` |
+| **PaymentCallback** | Immutábilis audit log a Salt Edge callback-ekről | `belongsTo(Payment)` |
 
-## Learning Laravel
+A `payment_attributes` mező JSON-ként tárolja a sablon-specifikus fizetési adatokat (pl. IBAN, név, közlemény). A `PaymentCallback` rekordoknak csak `created_at` mezőjük van - ezek megváltoztathatatlan audit bejegyzések.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+Kaszkád törlés: Customer törlése törli a fizetéseit, fizetés törlése törli a callback-jeit.
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Controllerek
 
-## Laravel Sponsors
+| Controller | Főbb műveletek |
+|------------|----------------|
+| **CustomerController** | Ügyfelek listázása, létrehozása (Salt Edge API-n keresztül), részletek megjelenítése a fizetési előzményekkel |
+| **PaymentController** | Fizetések listázása, indítása (dinamikus sablon-mezőkkel), részletek + callback történet, fizetés duplikálása teszteléshez |
+| **ProviderController** | Szolgáltatók listázása (szűrhető országkód és PISP támogatás szerint) |
+| **PaymentTemplateController** | Fizetési sablonok listázása, részletek JSON-ként (az AJAX form builder használja) |
+| **CallbackController** | `success`, `failure`, `notify` callback-ek fogadása a Salt Edge-től |
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+## Service réteg
 
-### Premium Partners
+### SaltEdgeService
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+Központi szolgáltatás az összes Salt Edge API kommunikációhoz (`app/Services/SaltEdgeService.php`):
 
-## Contributing
+- **Customer műveletek**: `createCustomer()`, `listCustomers()`
+- **Payment műveletek**: `createPayment()`, `showPayment()`, `refreshPayment()`
+- **Provider műveletek**: `listProviders()`, `showProvider()`
+- **Template műveletek**: `listPaymentTemplates()`, `getPaymentTemplate()`
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Hitelesítés: `App-id` + `Secret` headerek. LIVE módban RSA-SHA256 aláírást is generál (`Signature` header).
 
-## Code of Conduct
+### CallbackVerifier
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+A Salt Edge által küldött callback-ek aláírásának RSA-SHA256 ellenőrzése (`app/Services/CallbackVerifier.php`). Fejlesztési környezetben, ha nincs publikus kulcs konfigurálva, átenged minden callback-et.
 
-## Security Vulnerabilities
+## Middleware
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### VerifySaltEdgeCallback
 
-## License
+A `/callbacks/*` route-okra alkalmazott middleware (`app/Http/Middleware/VerifySaltEdgeCallback.php`). Ellenőrzi a `Signature` header jelenlétét és a `CallbackVerifier`-en keresztül validálja az aláírást. Érvénytelen aláírás esetén `401` JSON választ ad.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Route-ok
+
+| Method | URI | Leírás |
+|--------|-----|--------|
+| GET | `/` | Átirányítás `/customers`-re |
+| GET/POST | `/customers[/create]` | Ügyfél CRUD |
+| GET | `/customers/{customer}` | Ügyfél részletek fizetési előzményekkel |
+| GET/POST | `/payments[/create]` | Fizetés CRUD |
+| GET | `/payments/{payment}` | Fizetés részletek callback történettel |
+| GET | `/payments/{payment}/duplicate` | Fizetés duplikálása (átirányít a create formra kitöltött mezőkkel) |
+| GET | `/payments/return` | Visszatérés a Salt Edge widgetből |
+| GET | `/providers` | Szolgáltatók listája |
+| GET | `/payment-templates[/{identifier}]` | Sablonok listája / részletek (JSON) |
+| POST | `/callbacks/{success\|failure\|notify}` | Salt Edge callback végpontok (middleware-rel védve) |
+
+## Adatbázis
+
+SQLite az alapértelmezett adatbázis. Táblák:
+
+- **customers** - `saltedge_customer_id` (unique), `identifier`
+- **payments** - FK `customer_id`, `saltedge_payment_id` (unique), `provider_code`, `provider_name`, `template_identifier`, `amount`, `currency`, `payment_attributes` (JSON), `status`
+- **payment_callbacks** - FK `payment_id`, `callback_type`, `payload` (JSON), csak `created_at`
+
+## Konfiguráció (`config/saltedge.php`)
+
+| Env változó | Leírás |
+|-------------|--------|
+| `SALTEDGE_API_URL` | API base URL (default: `https://www.saltedge.com/api/v6`) |
+| `SALTEDGE_APP_ID` | Salt Edge alkalmazás azonosító |
+| `SALTEDGE_SECRET` | Salt Edge titkos kulcs |
+| `SALTEDGE_PRIVATE_KEY_PATH` | RSA privát kulcs útja (LIVE módhoz) |
+| `SALTEDGE_PUBLIC_KEY_PATH` | RSA publikus kulcs útja (callback verifikációhoz) |
+| `SALTEDGE_RETURN_URL` | Visszatérés URL a fizetés után |
+
+A `bootstrap/app.php`-ban konfigurált proxy trust (X-Forwarded-* headerek) az ngrok / reverse proxy használat miatt szükséges.
+
+## Telepítés
+
+```bash
+composer install
+npm install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate
+
+# .env-ben kitölteni: SALTEDGE_APP_ID, SALTEDGE_SECRET, SALTEDGE_RETURN_URL
+
+# Indítás
+composer run dev    # Artisan server + queue + Pail logs + Vite egyszerre
+```
+
+## Fizetés folyamat
+
+1. **Ügyfél létrehozása** - `CustomerController` a `SaltEdgeService`-en keresztül létrehozza az ügyfelet a Salt Edge-ben, majd menti az adatbázisba.
+2. **Fizetés indítása** - A felhasználó kiválasztja a providert és sablont. A sablon mezőit a `/payment-templates/{id}` JSON végpont adja, amit a frontend AJAX-szal tölt be. A `PaymentController` a `SaltEdgeService->createPayment()`-et hívja, ami visszaad egy `payment_url`-t.
+3. **Fizetés widget** - A felhasználó átirányítódik a Salt Edge widgetjére.
+4. **Visszatérés** - A widget után a felhasználó visszakerül a `/payments/return` oldalra.
+5. **Callback-ek** - A Salt Edge POST kéréseket küld a `/callbacks/{success|failure|notify}` végpontokra. A middleware ellenőrzi az aláírást, a `CallbackController` menti a payload-ot és frissíti a fizetés státuszát.
